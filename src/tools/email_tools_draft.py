@@ -25,7 +25,11 @@ from ..utils import (
     format_body_for_html,
     sanitize_html,
 )
-from ..body_format import compose_body, WRITE_FORMAT_SCHEMA as BODY_FORMAT_SCHEMA
+from ..body_format import (
+    WRITE_FORMAT_SCHEMA as BODY_FORMAT_SCHEMA,
+    compose_body,
+    resolve_write_format,
+)
 from .email_tools import add_reply_prefix, add_forward_prefix, address_list, reply_recipients
 from .outgoing_attachments import (
     FILES_SCHEMA, load_outgoing_files, attach_outgoing_files, save_draft_with_attachments,
@@ -119,7 +123,7 @@ class CreateDraftTool(BaseTool):
         """Create draft email via EWS and save to Drafts folder."""
         target_mailbox = kwargs.pop("target_mailbox", None)
         categories = kwargs.pop("categories", None)
-        body_format = kwargs.pop("body_format", "html")
+        body_format = kwargs.pop("body_format", None)
         request = self.validate_input(SendEmailRequest, **kwargs)
 
         try:
@@ -138,6 +142,7 @@ class CreateDraftTool(BaseTool):
 
             if not email_body:
                 raise ToolExecutionError("Email body is empty after processing")
+            body_format = resolve_write_format(body_format, email_body)
             if body_format != "html":
                 email_body, _ = compose_body(email_body, body_format)
 
@@ -286,7 +291,7 @@ class CreateReplyDraftTool(BaseTool):
         attachments = kwargs.get("attachments", [])
         target_mailbox = kwargs.get("target_mailbox")
         body = (kwargs.get("body") or "").strip()
-        body_format = kwargs.get("body_format", "html")
+        body_format = resolve_write_format(kwargs.get("body_format"), body)
         # Issue #119: caller-supplied cc/bcc were silently dropped on the
         # saved draft. Now propagated alongside the auto-derived recipients.
         # A comma/semicolon string is a list of addresses, not of characters.
@@ -505,7 +510,7 @@ class CreateForwardDraftTool(BaseTool):
         message_id = kwargs.get("message_id")
         to_recipients = kwargs.get("to", [])
         body = (kwargs.get("body") or "").strip()
-        body_format = kwargs.get("body_format", "html")
+        body_format = resolve_write_format(kwargs.get("body_format"), body)
         cc_recipients = kwargs.get("cc", [])
         bcc_recipients = kwargs.get("bcc", [])
         attachments = kwargs.get("attachments", [])
@@ -650,10 +655,7 @@ class UpdateDraftTool(BaseTool):
                     "draft_id": {"type": "string", "description": "Saved draft message ID"},
                     "subject": {"type": "string", "description": "New subject; empty clears"},
                     "body": {"type": "string", "description": "New body; empty clears"},
-                    "body_format": {
-                        "type": "string", "enum": ["markdown", "html", "text"],
-                        "default": "markdown",
-                    },
+                    **BODY_FORMAT_SCHEMA,
                     "target_mailbox": {"type": "string", "description": "Mailbox containing the draft"},
                 },
                 "required": ["draft_id"],
@@ -668,9 +670,10 @@ class UpdateDraftTool(BaseTool):
         for field in ("subject", "body"):
             if field in kwargs and not isinstance(kwargs[field], str):
                 raise ValidationError(f"{field} must be a string; omit it to preserve its value")
-        body_format = kwargs.get("body_format", "markdown")
-        if body_format not in ("markdown", "html", "text"):
-            raise ValidationError("body_format must be markdown, html or text")
+        try:
+            body_format = resolve_write_format(kwargs.get("body_format"), kwargs.get("body"))
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
         return draft_id.strip(), body_format
 
     async def execute(self, **kwargs) -> Dict[str, Any]:

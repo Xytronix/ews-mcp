@@ -6,17 +6,19 @@ Read direction (HTML the LLM consumes):
                        ->  text_body   ->  plain text     (lossy — drops links)
 
 Write direction (the LLM produces a body for send/reply/forward/draft):
-    markdown          ->  python-markdown  ->  HTML       (Outlook-friendly)
+    auto (default)    ->  html if the body is HTML, else markdown
+    markdown          ->  markdown-it-py   ->  HTML       (Outlook-friendly)
     text              ->  minimal HTML wrap ->  HTML
-    html              ->  passthrough       ->  HTML       (legacy default)
+    html              ->  passthrough       ->  HTML
 
 Why two libraries:
     `markdownify` is the dominant HTML->Markdown converter; well-maintained,
     handles MSO Word junk (<o:p>, <v:shape>, namespace declarations) when
     given the right strip list.
 
-    `markdown` (Python-Markdown) is the dominant Markdown->HTML converter;
-    GFM-flavoured, ships with `extra` and `tables` extensions.
+    `markdown-it-py` is a CommonMark renderer with GFM tables and
+    strikethrough. It accepts a list directly under a text line and
+    two-space nesting, which is how models write Markdown.
 
 Signatures: this module ONLY converts the body the caller provides. The EWS
 reply/forward path (account.create_reply / create_forward) is what
@@ -40,18 +42,25 @@ except Exception:  # pragma: no cover
     _md = None  # type: ignore
     _MD_AVAILABLE = False
 
-# ----- python-markdown (lazy import)
+# ----- markdown-it-py (lazy import)
 try:
-    import markdown as _markdown_lib  # type: ignore
-    _MARKDOWN_AVAILABLE = True
+    from markdown_it import MarkdownIt  # type: ignore
+    # `breaks` keeps single newlines visible, as mail readers expect.
+    # `lheading` would turn the line above a "-- " signature separator into a
+    # heading, and `code` would turn indented text into a code block.
+    _MARKDOWN = (
+        MarkdownIt("commonmark", {"breaks": True, "html": True})
+        .enable(["table", "strikethrough"])
+        .disable(["lheading", "code"])
+    )
 except Exception:  # pragma: no cover
-    _markdown_lib = None  # type: ignore
-    _MARKDOWN_AVAILABLE = False
+    _MARKDOWN = None
 
 
 VALID_FORMATS = ("html", "markdown", "text")
 DEFAULT_READ_FORMAT = "markdown"  # ~12x cheaper than Outlook HTML; html is opt-in
-DEFAULT_WRITE_FORMAT = "html"    # zero behaviour change for v3.4 writers
+WRITE_FORMATS = ("auto",) + VALID_FORMATS
+DEFAULT_WRITE_FORMAT = "auto"
 
 
 # Tags markdownify should strip wholesale. The Outlook MSO/Word HTML graveyard
@@ -237,6 +246,31 @@ def trim_quoted(markdown_or_html: str) -> str:
 # WRITE DIRECTION  (markdown / text  ->  HTML)
 # ============================================================================
 
+_CODE_RE = re.compile(r"```.*?```|~~~.*?~~~|`[^`\n]*`", re.DOTALL)
+# Block-level markup or a line ending in <br>. Inline tags alone (<b>, <a>, a
+# <br> inside a table cell) are valid inside Markdown and do not count.
+_HTML_BODY_RE = re.compile(
+    r"<!doctype\b|<!\[CDATA\["
+    r"|</?(?:html|head|body|style|script|div|p|table|tr|td|ul|ol|li|h[1-6]"
+    r"|blockquote|pre|center)\b[^<>]*>"
+    r"|<br\s*/?>[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def resolve_write_format(body_format: Optional[str], body: Optional[str]) -> str:
+    """Validate ``body_format`` and settle ``auto`` to ``html`` or ``markdown``."""
+    fmt = str(body_format or DEFAULT_WRITE_FORMAT).strip().lower()
+    if fmt not in WRITE_FORMATS:
+        raise ValueError(
+            f"unknown body_format: {body_format!r}; expected {WRITE_FORMATS}"
+        )
+    if fmt != "auto":
+        return fmt
+    prose = _CODE_RE.sub("", body or "")
+    return "html" if _HTML_BODY_RE.search(prose) else "markdown"
+
+
 def compose_body(
     body: str,
     body_format: str,
@@ -252,10 +286,7 @@ def compose_body(
     create_forward / Message(body=...) — Exchange's signature-append step
     runs DOWNSTREAM and is unaffected.
     """
-    if body_format not in VALID_FORMATS:
-        raise ValueError(
-            f"unknown body_format: {body_format!r}; expected {VALID_FORMATS}"
-        )
+    body_format = resolve_write_format(body_format, body)
     body = body or ""
 
     if body_format == "html":
@@ -274,19 +305,11 @@ def compose_body(
         return html, "html"
 
     # markdown
-    if not _MARKDOWN_AVAILABLE:
-        _log.warning("python-markdown not installed; wrapping body as <pre>")
+    if _MARKDOWN is None:
+        _log.warning("markdown-it-py not installed; wrapping body as <pre>")
         return f"<pre>{escape(body)}</pre>", "html_fallback"
     try:
-        # `extra` enables tables, fenced code, abbreviations, footnotes —
-        # the GFM-ish set most LLMs naturally produce.
-        # `nl2br` keeps plain newlines visible (matches email expectations).
-        html = _markdown_lib.markdown(
-            body,
-            extensions=["extra", "nl2br", "sane_lists"],
-            output_format="html",
-        )
-        return html, "html"
+        return _MARKDOWN.render(body).rstrip("\n"), "html"
     except Exception as exc:
         _log.warning("markdown->HTML conversion failed: %s", exc)
         return f"<pre>{escape(body)}</pre>", "html_fallback"
@@ -332,13 +355,13 @@ READ_FORMAT_SCHEMA = {
 WRITE_FORMAT_SCHEMA = {
     "body_format": {
         "type": "string",
-        "enum": list(VALID_FORMATS),
+        "enum": list(WRITE_FORMATS),
         "default": DEFAULT_WRITE_FORMAT,
         "description": (
-            "Format of the supplied 'body' field. 'html' (default) — body is "
-            "raw HTML, passed straight to EWS (v3.4 behaviour). 'markdown' — "
-            "body is GFM markdown, converted to HTML server-side before EWS. "
-            "'text' — body is plain text, wrapped minimally so Outlook "
+            "Format of the supplied 'body' field. 'auto' (default): an HTML "
+            "body is sent as is, anything else is treated as markdown and "
+            "converted to HTML. 'markdown', 'html' and 'text' force one "
+            "format. 'text' is wrapped minimally so Outlook "
             "renders newlines. The user's signature is appended by EWS "
             "downstream regardless of format — it is NOT touched here."
         ),

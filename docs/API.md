@@ -90,10 +90,10 @@ delivery semantics, GAL/history/domain search, communication statistics and
 `get_email_details` defaults to `format=markdown`. Pass `format=html` for the
 HTML body. `read_emails` returns previews unless `include_body=true`
 (Exchange), and that body also defaults to `markdown`. Compose, reply, forward and
-draft-creation tools default to `body_format=html`, and `update_draft`
-defaults to `body_format=markdown`. On write, opt in to `markdown` or `text`
-for server-side conversion, and specify the format explicitly when editing a
-stored HTML body.
+draft tools default to `body_format=auto`: a body with block-level HTML tags is
+sent as is, and anything else is converted from Markdown to HTML. Pass
+`markdown`, `html` or `text` to force one format, for example `markdown` for a
+body that mixes Markdown with block-level HTML.
 Omitting `body` from `update_draft` preserves it regardless of `body_format`.
 
 ### `categories` (Outlook follow-up labels)
@@ -151,7 +151,7 @@ in either mode.
 | `to` | `string[]` | unless `draft_id` | recipient addresses |
 | `subject` | `string` | unless `draft_id` | |
 | `body` | `string` | unless `draft_id` | shape governed by `body_format` |
-| `body_format` | `"html"\|"markdown"\|"text"` | no | default `html`. `markdown` → server converts to HTML; `text` → wrapped in minimal `<p>`. |
+| `body_format` | `"auto"\|"html"\|"markdown"\|"text"` | no | default `auto`: HTML bodies are sent as is, anything else is converted from Markdown. `text` → wrapped in minimal `<p>`. |
 | `cc`, `bcc` | `string[]` | no | |
 | `importance` | `"Low"\|"Normal"\|"High"` | no | **Exchange only** |
 | `files` | `object[]` | no | Canonical attachments on **all three providers**; see [shared attachment sources](#attachment-sources). Each entry has exactly one source plus optional `file_name`, `content_type`, `is_inline`, `content_id`. |
@@ -409,7 +409,7 @@ quote the original body or copy its inline images.
 
 | Name | Notes |
 |---|---|
-| `body_format` | `html` / `markdown` / `text` |
+| `body_format` | `auto` / `html` / `markdown` / `text` |
 | `reply_all` | bool, default false. The sender and original To go in To, the original Cc stays in Cc, without your own address or duplicates |
 | `cc`, `bcc` | extra recipient arrays on all three providers. Cc joins the derived recipients; Bcc holds only these. Each address is listed once, case-insensitively. IMAP keeps Bcc blind by removing a Bcc address from To/Cc |
 | `files` | canonical attachments on **all three providers**; same schema as `send_email`. All files are loaded before sending. |
@@ -429,7 +429,7 @@ verify the count.
 ### `forward_email`
 
 Forward on Exchange, Outlook/Graph or iCloud/IMAP with `to`/`cc`/`bcc`,
-a body prelude (`body_format`: `html` / `markdown` / `text`) and the
+a body prelude (`body_format`: `auto` / `html` / `markdown` / `text`) and the
 original attachments preserved. Add files in the same call with `files`
 (same schema as `send_email`); all files are loaded before sending.
 Exchange also accepts deprecated `attachments` and `inline_attachments`
@@ -453,8 +453,8 @@ Graph multi-step sends accept optional `cleanup_on_failure` (default false).
 The creators and `update_draft` use the same public names on Exchange, Graph
 and IMAP. Select the account with `target_mailbox`. Reply/forward creators
 accept `folder` for the IMAP source (default `inbox`); their result is in Drafts,
-not the source folder. All creators accept `body_format` (`html` / `markdown`
-/ `text`, default `html`) and canonical `files`. `categories` and legacy
+not the source folder. All creators accept `body_format` (`auto` / `html` /
+`markdown` / `text`, default `auto`) and canonical `files`. `categories` and legacy
 attachment inputs remain Exchange-only where already supported; unsupported
 provider options are rejected, not silently dropped.
 
@@ -488,7 +488,7 @@ editor. Use attachment tools separately to add/remove files.
 | `draft_id` | `string` | Required current draft message ID |
 | `subject` | `string` | Omitted preserves; `""` clears; explicit null is rejected |
 | `body` | `string` | Omitted preserves; `""` clears; explicit null is rejected |
-| `body_format` | `"markdown"\|"html"\|"text"` | `markdown`; applies only to a supplied body |
+| `body_format` | `"auto"\|"markdown"\|"html"\|"text"` | `auto`; applies only to a supplied body |
 | `folder` | `string` | `drafts`; IMAP must resolve to native Drafts |
 | `target_mailbox` | `string` | Configured mailbox; keep paired with the ID |
 

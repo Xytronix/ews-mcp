@@ -48,4 +48,4 @@ ezdxf>=1.4.0          # DXF text/layer extraction; DWG header + best-effort read
 
 # v4.0 — bidirectional body format
 markdownify>=0.13.1   # HTML -> Markdown for read direction (12x token reduction)
-markdown>=3.5         # Markdown -> HTML for write direction
+markdown-it-py>=3.0    # Markdown -> HTML for write direction

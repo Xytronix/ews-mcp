@@ -172,9 +172,9 @@ def _future_utc_z(value: Any) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _compose(body: str, body_format: str) -> str:
+def _compose(body: str, body_format: Optional[str]) -> str:
     try:
-        html, _actual = compose_body(body or "", body_format or "html")
+        html, _actual = compose_body(body or "", body_format)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     return html
@@ -372,7 +372,7 @@ class ScheduleEmailTool(_MailTool):
                 "subject": {"type": "string", "description": "Email subject."},
                 "body": {
                     "type": "string",
-                    "description": "Email body. Format set by body_format (default html).",
+                    "description": "Email body, markdown or HTML (see body_format).",
                 },
                 **WRITE_FORMAT_SCHEMA,
                 "send_at": {
@@ -427,7 +427,7 @@ class ScheduleEmailTool(_MailTool):
                     account=account, folder=account.drafts,
                     author=Mailbox(email_address=account.primary_smtp_address),
                     subject=kwargs["subject"],
-                    body=HTMLBody(_compose(kwargs["body"], kwargs.get("body_format") or "html")),
+                    body=HTMLBody(_compose(kwargs["body"], kwargs.get("body_format"))),
                     to_recipients=[Mailbox(email_address=v.strip()) for v in _as_addr_str(kwargs["to"]).split(";") if v.strip()],
                     cc_recipients=[Mailbox(email_address=v.strip()) for v in _as_addr_str(kwargs.get("cc")).split(";") if v.strip()],
                     bcc_recipients=[Mailbox(email_address=v.strip()) for v in _as_addr_str(kwargs.get("bcc")).split(";") if v.strip()],
@@ -467,7 +467,7 @@ class ScheduleEmailTool(_MailTool):
                     "to": _as_addr_str(kwargs.get("to")),
                     "cc": _as_addr_str(kwargs.get("cc")), "bcc": _as_addr_str(kwargs.get("bcc")),
                     "subject": str(kwargs["subject"]),
-                    "messageHTML": _compose(kwargs["body"], kwargs.get("body_format") or "html"),
+                    "messageHTML": _compose(kwargs["body"], kwargs.get("body_format")),
                 })
             if not payload["to"] and not payload.get("cc") and not payload.get("bcc"):
                 raise ValidationError("Scheduled email requires at least one recipient")

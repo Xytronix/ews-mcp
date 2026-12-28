@@ -74,6 +74,12 @@
 
 ### Changed
 
+- `body_format` defaults to `auto` in the send, reply, forward, draft and
+  schedule tools. An HTML body is sent as is and anything else is converted
+  from Markdown, so Markdown no longer reaches recipients as raw text.
+- Markdown bodies follow CommonMark plus tables and strikethrough. A list
+  directly under a text line and two-space nesting now render as lists, and a
+  `--` signature separator no longer turns the line above into a heading.
 - SmarterMail REST tools are opt-in. `SMARTERMAIL_ENABLED` defaults to
   false, and `SMARTERMAIL_ADMIN_TOOLS=true` adds the 8 domain-admin tools.
   `SMARTERMAIL_BASE_URL` defaults to the host of `EWS_SERVER_URL`.

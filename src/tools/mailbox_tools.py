@@ -101,7 +101,7 @@ from .attachment_tools import (
     resolve_download_path,
 )
 from ..attachment_sniff import extension_from_filename, find_signed_part, needs_detached_content
-from ..body_format import DEFAULT_READ_FORMAT
+from ..body_format import DEFAULT_READ_FORMAT, resolve_write_format
 
 
 # Every tool name that serves any mailbox regardless of provider.
@@ -175,6 +175,13 @@ def _body_format(value: Any, default: str = "markdown") -> str:
             f"body format must be one of {', '.join(BODY_FORMATS)}; got {fmt!r}"
         )
     return fmt
+
+
+def _write_format(value: Any, body: str) -> str:
+    try:
+        return resolve_write_format(value, body)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 _ROUTED_FILES_HINT = (
@@ -767,7 +774,7 @@ class SendEmailTool(RoutedMailTool, _ExchangeSendEmailTool):
             to=to,
             subject=kwargs.get("subject") or "",
             body=str(body),
-            body_format=_body_format(kwargs.get("body_format"), "html"),
+            body_format=_write_format(kwargs.get("body_format"), str(body)),
             cc=_as_list(kwargs.get("cc"), "cc"),
             bcc=_as_list(kwargs.get("bcc"), "bcc"),
             tracking_id=new_outbound_tracking_id(),
@@ -838,7 +845,7 @@ class ReplyEmailTool(RoutedMailTool, _ExchangeReplyEmailTool):
         outgoing = OutgoingMessage(
             to=[],
             body=body,
-            body_format=_body_format(kwargs.get("body_format"), "html"),
+            body_format=_write_format(kwargs.get("body_format"), body),
             cc=_as_list(kwargs.get("cc"), "cc"),
             bcc=_as_list(kwargs.get("bcc"), "bcc"),
             reply_to_message_id=message_id,
@@ -911,7 +918,7 @@ class ForwardEmailTool(RoutedMailTool, _ExchangeForwardEmailTool):
         outgoing = OutgoingMessage(
             to=to,
             body=str(kwargs.get("body") or ""),
-            body_format=_body_format(kwargs.get("body_format"), "html"),
+            body_format=_write_format(kwargs.get("body_format"), str(kwargs.get("body") or "")),
             cc=_as_list(kwargs.get("cc"), "cc"),
             bcc=_as_list(kwargs.get("bcc"), "bcc"),
             tracking_id=new_outbound_tracking_id(),
@@ -973,7 +980,7 @@ class _RoutedDraftCreator(RoutedMailTool):
             raise ValidationError("body is required")
         return OutgoingMessage(
             to=to, subject=kwargs.get("subject") or "", body=str(kwargs.get("body") or ""),
-            body_format=_body_format(kwargs.get("body_format"), "html"),
+            body_format=_write_format(kwargs.get("body_format"), str(kwargs.get("body") or "")),
             cc=_as_list(kwargs.get("cc"), "cc"), bcc=_as_list(kwargs.get("bcc"), "bcc"),
             reply_all=bool(kwargs.get("reply_all", False)),
             attachments=await load_outgoing_files(kwargs.get("files")),

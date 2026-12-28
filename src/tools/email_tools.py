@@ -60,6 +60,7 @@ from ..body_format import (
     WRITE_FORMAT_SCHEMA as BODY_FORMAT_SCHEMA,  # local alias used by email tools
     render_body,
     compose_body,
+    resolve_write_format,
     trim_quoted as _trim_quoted_body,
 )
 
@@ -1596,7 +1597,7 @@ class SendEmailTool(BaseTool):
                     },
                     "body": {
                         "type": "string",
-                        "description": "Email body. Format determined by body_format (default: html)."
+                        "description": "Email body, markdown or HTML (see body_format)."
                     },
                     "cc": {
                         "type": "array",
@@ -1712,12 +1713,10 @@ class SendEmailTool(BaseTool):
         # Get target mailbox for impersonation
         target_mailbox = kwargs.pop("target_mailbox", None)
         dry_run = bool(kwargs.pop("dry_run", False))
-        body_format = kwargs.pop("body_format", "html")
+        body_format = resolve_write_format(kwargs.pop("body_format", None), str(kwargs.get("body") or ""))
 
         # v4.0: convert LLM-supplied body to HTML if it came in as markdown/text.
-        # Backward-compatible: body_format="html" (default) is a no-op.
-        if "body" in kwargs and body_format != "html":
-            from ..body_format import compose_body
+        if isinstance(kwargs.get("body"), str) and body_format != "html":
             converted_html, _actual_fmt = compose_body(kwargs["body"], body_format)
             kwargs["body"] = converted_html
 
@@ -3543,7 +3542,7 @@ class ReplyEmailTool(BaseTool):
                     },
                     "body": {
                         "type": "string",
-                        "description": "The reply body. Format determined by body_format (default: html)."
+                        "description": "The reply body, markdown or HTML (see body_format)."
                     },
                     "reply_all": {
                         "type": "boolean",
@@ -3593,7 +3592,7 @@ class ReplyEmailTool(BaseTool):
         """Reply to an email via EWS."""
         message_id = kwargs.get("message_id")
         body = kwargs.get("body", "").strip()
-        body_format = kwargs.get("body_format", "html")
+        body_format = resolve_write_format(kwargs.get("body_format"), body)
         reply_all = kwargs.get("reply_all", False)
         attachments = kwargs.get("attachments", [])
         target_mailbox = kwargs.get("target_mailbox")
@@ -3903,7 +3902,7 @@ class ForwardEmailTool(BaseTool):
         message_id = kwargs.get("message_id")
         to_recipients = kwargs.get("to", [])
         body = kwargs.get("body", "").strip() if kwargs.get("body") else ""
-        body_format = kwargs.get("body_format", "html")
+        body_format = resolve_write_format(kwargs.get("body_format"), body)
         cc_recipients = kwargs.get("cc", [])
         bcc_recipients = kwargs.get("bcc", [])
         additional_attachments = kwargs.get("attachments", [])
