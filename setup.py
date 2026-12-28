@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="ews-mcp-server",
-    version="4.0.0",
+    version="4.1.0",
     description="MCP Server for Microsoft Exchange Web Services — bidirectional body format, expanded attachment extraction, lean AI surface",
     author="Abdulaziz Almazrou",
     author_email="abdulaziz.almazrou@gmail.com",
